@@ -5,6 +5,7 @@ reads, at most 1000 UTF-8 characters) and echoes it to stdout.
 """
 
 import os
+import re
 from pathlib import Path
 
 ENTRY = (
@@ -26,23 +27,41 @@ ENTRY = (
 
 REQUIRED = (
     "coffee", "vanilla", "jasmine", "orange-blossom", "pear",
-    "pink-pepper", "patchouli", "cedarwood", "macerate", "patch-test",
-    "flammable",
+    "pink-pepper", "patchouli", "cedarwood", "mix:", "macerate",
+    "patch-test", "flammable",
 )
+
+# Each of the nine ingredients must carry its own gram amount, and the
+# amounts must add up to the stated 30 g batch.
+GRAM_AMOUNT = re.compile(r"(\d+(?:\.\d+)?) g(?=[;.])")
 
 
 def validate(entry: str) -> str:
-    """Enforce the gate locally: <=1000 chars, all brief elements."""
+    """Enforce the gate locally: <=1000 UTF-8 chars, all brief elements."""
     if "\n" in entry or "\r" in entry:
         raise ValueError("entry must be a single block without newlines")
+    if entry != entry.strip():
+        raise ValueError("entry must not have leading/trailing whitespace")
     if not 1 <= len(entry) <= 1000:
         raise ValueError(f"entry is {len(entry)} characters, gate is <=1000")
+    utf8_len = len(entry.encode("utf-8"))
+    if utf8_len > 1000:
+        raise ValueError(f"entry is {utf8_len} UTF-8 bytes, gate is <=1000")
     lowered = entry.lower()
     missing = [word for word in REQUIRED if word not in lowered]
     if missing:
         raise ValueError(f"entry missing required elements: {missing}")
-    if entry.count(" g") < 9:
+    if "patch-test" in lowered and "24 hours" not in lowered:
+        raise ValueError("patch-test step must state its duration")
+    if not re.search(r"macerate \d+ days", lowered):
+        raise ValueError("maceration step must state its duration in days")
+    amounts = [float(value) for value in GRAM_AMOUNT.findall(entry)]
+    if len(amounts) < 9:
         raise ValueError("every ingredient needs a gram amount")
+    if abs(sum(amounts) - 30.0) > 0.05:
+        raise ValueError(
+            f"ingredient grams sum to {sum(amounts):.2f} g, batch is 30 g"
+        )
     return entry
 
 
